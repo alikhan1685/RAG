@@ -1,0 +1,67 @@
+
+name: RAG Daily Maintenance
+
+on:
+  schedule:
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  maintenance:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          fi
+          pip install pytest
+
+      - name: Run Project Tests
+        id: tests
+        run: |
+          mkdir -p maintenance
+
+          if [ -d tests ]; then
+            if pytest -q; then
+              echo "status=PASSED" >> $GITHUB_OUTPUT
+            else
+              echo "status=FAILED" >> $GITHUB_OUTPUT
+            fi
+          else
+            echo "status=SKIPPED - No tests directory" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Generate Daily Maintenance Report
+        run: |
+          mkdir -p maintenance
+          echo "## Daily RAG Maintenance" >> maintenance/daily-checks.md
+          echo "" >> maintenance/daily-checks.md
+          echo "- Date: $(date -u +%Y-%m-%d)" >> maintenance/daily-checks.md
+          echo "- Test Status: ${{ steps.tests.outputs.status }}" >> maintenance/daily-checks.md
+          echo "- Commit: $GITHUB_SHA" >> maintenance/daily-checks.md
+          echo "" >> maintenance/daily-checks.md
+
+      - name: Commit and Push
+        run: |
+          git config user.name "${{ secrets.COMMIT_NAME }}"
+          git config user.email "${{ secrets.COMMIT_EMAIL }}"
+          git add maintenance/daily-checks.md
+
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: daily RAG maintenance report"
+            git push
+          fi
