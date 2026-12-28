@@ -1,9 +1,10 @@
 
+
 name: RAG Daily Maintenance
 
 on:
   schedule:
-    - cron: "0 18 * * *"
+    - cron: "17 18 * * *"
   workflow_dispatch:
 
 permissions:
@@ -16,6 +17,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -37,31 +40,36 @@ jobs:
 
           if [ -d tests ]; then
             if pytest -q; then
-              echo "status=PASSED" >> $GITHUB_OUTPUT
+              echo "status=PASSED" >> "$GITHUB_OUTPUT"
             else
-              echo "status=FAILED" >> $GITHUB_OUTPUT
+              echo "status=FAILED" >> "$GITHUB_OUTPUT"
             fi
           else
-            echo "status=SKIPPED - No tests directory" >> $GITHUB_OUTPUT
+            echo "status=SKIPPED - No tests directory" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Generate Daily Maintenance Report
         run: |
           mkdir -p maintenance
-          echo "## Daily RAG Maintenance" >> maintenance/daily-checks.md
-          echo "" >> maintenance/daily-checks.md
-          echo "- Date: $(date -u +%Y-%m-%d)" >> maintenance/daily-checks.md
-          echo "- Test Status: ${{ steps.tests.outputs.status }}" >> maintenance/daily-checks.md
-          echo "- Commit: $GITHUB_SHA" >> maintenance/daily-checks.md
-          echo "" >> maintenance/daily-checks.md
+          {
+            echo "## Daily RAG Maintenance"
+            echo ""
+            echo "- Date: $(date -u +%Y-%m-%d)"
+            echo "- Test Status: ${{ steps.tests.outputs.status }}"
+            echo "- Commit: $GITHUB_SHA"
+            echo ""
+          } >> maintenance/daily-checks.md
 
       - name: Commit and Push
         run: |
-          git config user.name "${{ secrets.COMMIT_NAME }}"
-          git config user.email "${{ secrets.COMMIT_EMAIL }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add maintenance/daily-checks.md
 
           if ! git diff --cached --quiet; then
             git commit -m "chore: daily RAG maintenance report"
-            git push
+            git push origin HEAD:${GITHUB_REF_NAME}
+          else
+            echo "No changes to commit."
           fi
