@@ -1,14 +1,18 @@
 
-
 name: RAG Daily Maintenance
 
 on:
   schedule:
+    # 11:17 PM Pakistan Standard Time (UTC+5)
     - cron: "17 18 * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: rag-daily-maintenance
+  cancel-in-progress: false
 
 jobs:
   maintenance:
@@ -19,6 +23,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: main
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -28,16 +33,17 @@ jobs:
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
+
           if [ -f requirements.txt ]; then
             pip install -r requirements.txt
           fi
+
           pip install pytest
 
       - name: Run Project Tests
         id: tests
+        continue-on-error: true
         run: |
-          mkdir -p maintenance
-
           if [ -d tests ]; then
             if pytest -q; then
               echo "status=PASSED" >> "$GITHUB_OUTPUT"
@@ -51,14 +57,26 @@ jobs:
       - name: Generate Daily Maintenance Report
         run: |
           mkdir -p maintenance
-          {
-            echo "## Daily RAG Maintenance"
-            echo ""
-            echo "- Date: $(date -u +%Y-%m-%d)"
-            echo "- Test Status: ${{ steps.tests.outputs.status }}"
-            echo "- Commit: $GITHUB_SHA"
-            echo ""
-          } >> maintenance/daily-checks.md
+
+          DATE=$(date -u +%Y-%m-%d)
+          REPORT="maintenance/daily-checks.md"
+
+          if [ ! -f "$REPORT" ] || ! grep -q "Date: $DATE" "$REPORT"; then
+            {
+              echo "## Daily RAG Maintenance"
+              echo ""
+              echo "- Date: $DATE"
+              echo "- Time: $(date -u +%H:%M:%S) UTC"
+              echo "- Test Status: ${{ steps.tests.outputs.status }}"
+              echo "- Commit: $GITHUB_SHA"
+              echo "- Workflow: $GITHUB_WORKFLOW"
+              echo ""
+              echo "---"
+              echo ""
+            } >> "$REPORT"
+          else
+            echo "A report for $DATE already exists."
+          fi
 
       - name: Commit and Push
         run: |
@@ -69,7 +87,8 @@ jobs:
 
           if ! git diff --cached --quiet; then
             git commit -m "chore: daily RAG maintenance report"
-            git push origin HEAD:${GITHUB_REF_NAME}
+            git push origin HEAD:main
+            echo "Maintenance report committed and pushed."
           else
-            echo "No changes to commit."
+            echo "No new report changes to commit."
           fi
