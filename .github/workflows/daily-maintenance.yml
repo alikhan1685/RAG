@@ -3,8 +3,9 @@ name: RAG Daily Maintenance
 
 on:
   schedule:
-    # 11:17 PM Pakistan Standard Time (UTC+5)
+    # Every day at 11:17 PM Pakistan Standard Time (UTC+5)
     - cron: "17 18 * * *"
+
   workflow_dispatch:
 
 permissions:
@@ -55,25 +56,31 @@ jobs:
           fi
 
       - name: Generate Daily Maintenance Report
+        env:
+          TEST_STATUS: ${{ steps.tests.outputs.status }}
         run: |
           mkdir -p maintenance
 
-          DATE=$(date -u +%Y-%m-%d)
+          DATE=$(TZ=Asia/Karachi date +%Y-%m-%d)
+          TIME=$(TZ=Asia/Karachi date +%H:%M:%S)
+
           REPORT="maintenance/daily-checks.md"
 
-          if [ ! -f "$REPORT" ] || ! grep -q "Date: $DATE" "$REPORT"; then
+          if ! grep -qF -- "- Date: $DATE" "$REPORT" 2>/dev/null; then
             {
               echo "## Daily RAG Maintenance"
               echo ""
               echo "- Date: $DATE"
-              echo "- Time: $(date -u +%H:%M:%S) UTC"
-              echo "- Test Status: ${{ steps.tests.outputs.status }}"
+              echo "- Time: $TIME PKT"
+              echo "- Test Status: $TEST_STATUS"
               echo "- Commit: $GITHUB_SHA"
               echo "- Workflow: $GITHUB_WORKFLOW"
               echo ""
               echo "---"
               echo ""
             } >> "$REPORT"
+
+            echo "Daily report generated for $DATE."
           else
             echo "A report for $DATE already exists."
           fi
@@ -88,6 +95,7 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "chore: daily RAG maintenance report"
             git push origin HEAD:main
+
             echo "Maintenance report committed and pushed."
           else
             echo "No new report changes to commit."
